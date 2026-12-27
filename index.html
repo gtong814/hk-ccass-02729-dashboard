@@ -1,0 +1,392 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HK CCASS 籌碼與關鍵席位監控儀表板</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --border: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --up: #22c55e;      /* 港股習慣：綠升 */
+      --down: #ef4444;    /* 港股習慣：紅跌 */
+      --accent: #38bdf8;
+      --warn: #f59e0b;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans TC", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 20px;
+      line-height: 1.5;
+    }
+    .container { max-width: 1280px; margin: 0 auto; }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 20px;
+      padding-bottom: 14px;
+      border-bottom: 1px solid var(--border);
+    }
+    header h1 { font-size: 1.4rem; font-weight: 700; }
+    .meta { color: var(--muted); font-size: 0.9rem; }
+    .controls { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+    input, select, button {
+      background: var(--card);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 8px 12px;
+      font-size: 0.9rem;
+    }
+    button { cursor: pointer; background: #0284c7; border-color: #0284c7; font-weight: 600; }
+    button:hover { opacity: 0.9; }
+
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 14px;
+      margin-bottom: 20px;
+    }
+    .kpi {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px;
+    }
+    .kpi .label { font-size: 0.85rem; color: var(--muted); margin-bottom: 6px; }
+    .kpi .val { font-size: 1.6rem; font-weight: 700; }
+    .kpi .sub { font-size: 0.8rem; color: var(--muted); margin-top: 4px; }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 18px;
+      margin-bottom: 20px;
+    }
+    .card h2 { font-size: 1.05rem; margin-bottom: 14px; display: flex; justify-content: space-between; align-items: center; }
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));
+      gap: 18px;
+      margin-bottom: 20px;
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+    th, td {
+      padding: 10px 8px;
+      text-align: left;
+      border-bottom: 1px solid var(--border);
+      white-space: nowrap;
+    }
+    th { color: var(--muted); font-weight: 600; font-size: 0.82rem; }
+    td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+    .up { color: var(--up); font-weight: 600; }
+    .down { color: var(--down); font-weight: 600; }
+    .badge {
+      display: inline-block;
+      padding: 3px 8px;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      margin-right: 4px;
+    }
+    .badge-bull { background: rgba(34, 197, 94, 0.18); color: var(--up); border: 1px solid rgba(34, 197, 94, 0.4); }
+    .badge-warn { background: rgba(239, 68, 68, 0.18); color: var(--down); border: 1px solid rgba(239, 68, 68, 0.4); }
+    .badge-revive { background: rgba(245, 158, 11, 0.18); color: var(--warn); border: 1px solid rgba(245, 158, 11, 0.4); }
+    .table-wrap { overflow-x: auto; }
+    .chart-box { position: relative; height: 280px; width: 100%; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>HK CCASS 關鍵席位與共振監控儀表板</h1>
+        <div class="meta" id="lastUpdated">數據載入中...</div>
+      </div>
+      <div class="controls">
+        <input type="text" id="searchInput" placeholder="搜尋代號或名稱 (如 06693)" />
+        <select id="signalFilter">
+          <option value="all">全部訊號</option>
+          <option value="bull">共振吸納 (北水+外資)</option>
+          <option value="warn">派發警示 (散戶接貨)</option>
+          <option value="revive">中資券商復甦/存倉</option>
+        </select>
+        <button id="refreshBtn">重新整理</button>
+      </div>
+    </header>
+
+    <section class="kpi-grid">
+      <div class="kpi">
+        <div class="label">監控股份數</div>
+        <div class="val" id="kpiTotal">-</div>
+        <div class="sub">來源: data/history_summary.json</div>
+      </div>
+      <div class="kpi">
+        <div class="label">共振吸納 (5D)</div>
+        <div class="val up" id="kpiBull">-</div>
+        <div class="sub">北水 ≥ +0.15% 且 外資託管 ≥ +0.10%</div>
+      </div>
+      <div class="kpi">
+        <div class="label">派發警示 (5D)</div>
+        <div class="val down" id="kpiWarn">-</div>
+        <div class="sub">北水/外資流出 且 散戶接貨</div>
+      </div>
+      <div class="kpi">
+        <div class="label">觸發異常預警</div>
+        <div class="val" style="color: var(--warn)" id="kpiAlerts">-</div>
+        <div class="sub">含已清倉券商單日突然增持 ≥ 0.05%</div>
+      </div>
+    </section>
+
+    <section class="grid-2">
+      <div class="card">
+        <h2><span>5日累計變動分組對比（選取股份）</span><span class="meta" id="selectedStockTitle">-</span></h2>
+        <div class="chart-box">
+          <canvas id="groupChart"></canvas>
+        </div>
+      </div>
+      <div class="card">
+        <h2><span>全市場關鍵席位 5日淨流入排行 (%)</span></h2>
+        <div class="chart-box">
+          <canvas id="rankChart"></canvas>
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>
+        <span>監控清單與異動預警明細（點擊列可切換圖表）</span>
+        <span class="meta">門檻基準：佔已發行總股本 (%)</span>
+      </h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>代號</th>
+              <th>名稱</th>
+              <th class="num">北水 1D</th>
+              <th class="num">北水 5D</th>
+              <th class="num">外資託管 5D</th>
+              <th class="num">散戶券商 5D</th>
+              <th class="num">中資觀察 1D</th>
+              <th>訊號狀態</th>
+            </tr>
+          </thead>
+          <tbody id="tableBody"></tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    // 若尚未產生 data/history_summary.json，將使用此示範數據
+    const FALLBACK_DATA = {
+      updated_at: "2026-12-24 (示範數據)",
+      stocks: [
+        {
+          code: "02729",
+          name: "示範標的 (A00003/A00004建倉)",
+          southbound_1d: 0.14,
+          southbound_5d: 0.42,
+          foreign_custodians_5d: 0.23,
+          retail_brokers_5d: 0.06,
+          cn_brokers_watch_1d: 0.00,
+          alerts: ["共振吸納: 北水(+0.42%) + 外資託管(+0.23%)"]
+        },
+        {
+          code: "06693",
+          name: "赤峰黃金",
+          southbound_1d: 0.08,
+          southbound_5d: 0.21,
+          foreign_custodians_5d: 0.15,
+          retail_brokers_5d: -0.04,
+          cn_brokers_watch_1d: 0.00,
+          alerts: ["共振吸納: 北水(+0.21%) + 外資託管(+0.15%)"]
+        },
+        {
+          code: "01177",
+          name: "中國生物製藥",
+          southbound_1d: -0.11,
+          southbound_5d: -0.22,
+          foreign_custodians_5d: -0.14,
+          retail_brokers_5d: 0.12,
+          cn_brokers_watch_1d: 0.00,
+          alerts: ["派發警示: 北水/外資減持，散戶接貨(+0.12%)"]
+        },
+        {
+          code: "00697",
+          name: "首程控股",
+          southbound_1d: 0.03,
+          southbound_5d: 0.09,
+          foreign_custodians_5d: -0.02,
+          retail_brokers_5d: 0.01,
+          cn_brokers_watch_1d: 0.07,
+          alerts: ["中資券商復甦: 單日增持 +0.07%"]
+        },
+        {
+          code: "02318",
+          name: "中國平安",
+          southbound_1d: 0.04,
+          southbound_5d: 0.11,
+          foreign_custodians_5d: 0.06,
+          retail_brokers_5d: -0.02,
+          cn_brokers_watch_1d: 0.00,
+          alerts: []
+        }
+      ]
+    };
+
+    let allStocks = [];
+    let groupChart = null;
+    let rankChart = null;
+
+    function fmtPct(v) {
+      const n = Number(v || 0);
+      const cls = n > 0 ? "up" : n < 0 ? "down" : "";
+      const sign = n > 0 ? "+" : "";
+      return `<span class="${cls}">${sign}${n.toFixed(2)}%</span>`;
+    }
+
+    function getSignalBadges(s) {
+      const tags = [];
+      if (s.southbound_5d >= 0.15 && s.foreign_custodians_5d >= 0.10) {
+        tags.push(`<span class="badge badge-bull">共振吸納</span>`);
+      }
+      if (s.southbound_5d <= -0.15 && s.foreign_custodians_5d <= -0.10 && s.retail_brokers_5d >= 0.08) {
+        tags.push(`<span class="badge badge-warn">派發警示</span>`);
+      }
+      if (s.cn_brokers_watch_1d >= 0.05) {
+        tags.push(`<span class="badge badge-revive">中資復甦</span>`);
+      }
+      return tags.length ? tags.join("") : `<span class="meta">—</span>`;
+    }
+
+    function renderGroupChart(stock) {
+      document.getElementById("selectedStockTitle").textContent = `${stock.code} ${stock.name}`;
+      const ctx = document.getElementById("groupChart").getContext("2d");
+      const vals = [stock.southbound_5d, stock.foreign_custodians_5d, stock.retail_brokers_5d];
+      if (groupChart) groupChart.destroy();
+      groupChart = new Chart(ctx, {
+        type: "bar",
+        data: {
+          labels: ["港股通 (北水 5D)", "外資託管行 (5D)", "散戶指標券商 (5D)"],
+          datasets: [{
+            label: "5日累計變動 (%)",
+            data: vals,
+            backgroundColor: vals.map(v => v >= 0 ? "rgba(34, 197, 94, 0.75)" : "rgba(239, 68, 68, 0.75)"),
+            borderColor: vals.map(v => v >= 0 ? "#22c55e" : "#ef4444"),
+            borderWidth: 1,
+            borderRadius: 6
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { display: false } },
+          scales: {
+            x: { ticks: { color: "#cbd5e1" }, grid: { color: "#334155" } },
+            y: { ticks: { color: "#cbd5e1", callback: v => v + "%" }, grid: { color: "#334155" } }
+          }
+        }
+      });
+    }
+
+    function renderRankChart(stocks) {
+      const sorted = [...stocks].sort((a, b) => (b.southbound_5d + b.foreign_custodians_5d) - (a.southbound_5d + a.foreign_custodians_5d)).slice(0, 8);
+      const ctx = document.getElementById("rankChart").getContext("2d");
+      if (rankChart) rankChart.destroy();
+      rankChart = new Chart(ctx, {
+        type: "bar",
+        data: {
+          labels: sorted.map(s => s.code),
+          datasets: [
+            { label: "北水 5D (%)", data: sorted.map(s => s.southbound_5d), backgroundColor: "rgba(56, 189, 248, 0.8)" },
+            { label: "外資託管 5D (%)", data: sorted.map(s => s.foreign_custodians_5d), backgroundColor: "rgba(34, 197, 94, 0.8)" }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { labels: { color: "#cbd5e1" } } },
+          scales: {
+            x: { ticks: { color: "#cbd5e1" }, grid: { color: "#334155" } },
+            y: { ticks: { color: "#cbd5e1", callback: v => v + "%" }, grid: { color: "#334155" } }
+          }
+        }
+      });
+    }
+
+    function updateKPIs(stocks) {
+      document.getElementById("kpiTotal").textContent = stocks.length;
+      document.getElementById("kpiBull").textContent = stocks.filter(s => s.southbound_5d >= 0.15 && s.foreign_custodians_5d >= 0.10).length;
+      document.getElementById("kpiWarn").textContent = stocks.filter(s => s.southbound_5d <= -0.15 && s.foreign_custodians_5d <= -0.10 && s.retail_brokers_5d >= 0.08).length;
+      document.getElementById("kpiAlerts").textContent = stocks.filter(s => (s.alerts && s.alerts.length > 0) || s.cn_brokers_watch_1d >= 0.05).length;
+    }
+
+    function renderTable() {
+      const q = document.getElementById("searchInput").value.trim().toLowerCase();
+      const f = document.getElementById("signalFilter").value;
+      const filtered = allStocks.filter(s => {
+        const matchText = !q || s.code.toLowerCase().includes(q) || (s.name || "").toLowerCase().includes(q);
+        let matchSig = true;
+        if (f === "bull") matchSig = s.southbound_5d >= 0.15 && s.foreign_custodians_5d >= 0.10;
+        if (f === "warn") matchSig = s.southbound_5d <= -0.15 && s.foreign_custodians_5d <= -0.10 && s.retail_brokers_5d >= 0.08;
+        if (f === "revive") matchSig = s.cn_brokers_watch_1d >= 0.05;
+        return matchText && matchSig;
+      });
+
+      const tbody = document.getElementById("tableBody");
+      tbody.innerHTML = "";
+      filtered.forEach(s => {
+        const tr = document.createElement("tr");
+        tr.style.cursor = "pointer";
+        tr.innerHTML = `
+          <td><strong>${s.code}</strong></td>
+          <td>${s.name || ""}</td>
+          <td class="num">${fmtPct(s.southbound_1d)}</td>
+          <td class="num">${fmtPct(s.southbound_5d)}</td>
+          <td class="num">${fmtPct(s.foreign_custodians_5d)}</td>
+          <td class="num">${fmtPct(s.retail_brokers_5d)}</td>
+          <td class="num">${fmtPct(s.cn_brokers_watch_1d)}</td>
+          <td>${getSignalBadges(s)}</td>
+        `;
+        tr.addEventListener("click", () => renderGroupChart(s));
+        tbody.appendChild(tr);
+      });
+
+      if (filtered.length > 0) renderGroupChart(filtered[0]);
+      renderRankChart(filtered);
+    }
+
+    async function loadData() {
+      try {
+        const res = await fetch("data/history_summary.json?t=" + Date.now());
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        const json = await res.json();
+        allStocks = Array.isArray(json.stocks) ? json.stocks : [];
+        document.getElementById("lastUpdated").textContent = `最後更新：${json.updated_at || "未知"}`;
+      } catch (e) {
+        allStocks = FALLBACK_DATA.stocks;
+        document.getElementById("lastUpdated").textContent = `最後更新：${FALLBACK_DATA.updated_at}（未讀取到 data/history_summary.json）`;
+      }
+      updateKPIs(allStocks);
+      renderTable();
+    }
+
+    document.getElementById("searchInput").addEventListener("input", renderTable);
+    document.getElementById("signalFilter").addEventListener("change", renderTable);
+    document.getElementById("refreshBtn").addEventListener("click", loadData);
+    loadData();
+  </script>
+</body>
+</html>
