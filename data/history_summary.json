@@ -1,0 +1,15 @@
+{
+  "updated_at": "2026-12-27 17:50 HKT",
+  "stocks": [
+    {
+      "code": "06693",
+      "name": "赤峰黃金",
+      "southbound_1d": 0.08,
+      "southbound_5d": 0.21,
+      "foreign_custodians_5d": 0.15,
+      "retail_brokers_5d": -0.04,
+      "cn_brokers_watch_1d": 0.00,
+      "alerts": ["共振吸納: 北水(+0.21%) + 外資託管(+0.15%)"]
+    }
+  ]
+}
