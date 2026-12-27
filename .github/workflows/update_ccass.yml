@@ -1,0 +1,57 @@
+name: Update HK CCASS Summary & Pages
+
+on:
+  schedule:
+    # UTC 11:30 = HKT 19:30（週一至週五，港股收市後數小時）
+    - cron: "30 11 * * 1-5"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install pandas
+
+      - name: Run fetch script if present
+        run: |
+          if [ -f "scripts/fetch_ccass.py" ]; then
+            python scripts/fetch_ccass.py
+          else
+            echo "No scripts/fetch_ccass.py found, skipping fetch step."
+          fi
+
+      - name: Build history_summary.json
+        run: |
+          python scripts/build_history_summary.py
+
+      - name: Commit and push updated data
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/history_summary.json
+          if [ -f "data/ccass_history.csv" ]; then
+            git add data/ccass_history.csv
+          fi
+          if git diff --staged --quiet; then
+            echo "No data changes to commit."
+          else
+            git commit -m "chore: update CCASS history_summary.json [skip ci]"
+            git push
+          fi
