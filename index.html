@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>HK CCASS 籌碼與關鍵席位監控儀表板</title>
+  <title>HK CCASS 關鍵席位與共振監控儀表板</title>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <style>
     :root {
@@ -73,7 +73,7 @@
       padding: 18px;
       margin-bottom: 20px;
     }
-    .card h2 { font-size: 1.05rem; margin-bottom: 14px; display: flex; justify-content: space-between; align-items: center; }
+    .card h2 { font-size: 1.05rem; margin-bottom: 14px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }
     .grid-2 {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));
@@ -104,6 +104,16 @@
     .badge-revive { background: rgba(245, 158, 11, 0.18); color: var(--warn); border: 1px solid rgba(245, 158, 11, 0.4); }
     .table-wrap { overflow-x: auto; }
     .chart-box { position: relative; height: 280px; width: 100%; }
+    .alert-list {
+      margin-top: 12px;
+      padding: 12px;
+      background: rgba(15, 23, 42, 0.6);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font-size: 0.85rem;
+      color: #e2e8f0;
+    }
+    .alert-list ul { margin-left: 18px; margin-top: 6px; }
   </style>
 </head>
 <body>
@@ -114,7 +124,7 @@
         <div class="meta" id="lastUpdated">數據載入中...</div>
       </div>
       <div class="controls">
-        <input type="text" id="searchInput" placeholder="搜尋代號或名稱 (如 06693)" />
+        <input type="text" id="searchInput" placeholder="搜尋代號或名稱 (如 02729)" />
         <select id="signalFilter">
           <option value="all">全部訊號</option>
           <option value="bull">共振吸納 (北水+外資)</option>
@@ -154,6 +164,10 @@
         <div class="chart-box">
           <canvas id="groupChart"></canvas>
         </div>
+        <div class="alert-list" id="selectedAlerts">
+          <strong>異動預警明細：</strong>
+          <ul id="alertUl"></ul>
+        </div>
       </div>
       <div class="card">
         <h2><span>全市場關鍵席位 5日淨流入排行 (%)</span></h2>
@@ -189,19 +203,23 @@
   </div>
 
   <script>
-    // 若尚未產生 data/history_summary.json，將使用此示範數據
+    // 若尚未產生 data/history_summary.json，將使用此示範數據（預設包含 02729 凱樂士科技）
     const FALLBACK_DATA = {
-      updated_at: "2026-12-24 (示範數據)",
+      updated_at: "2026-12-24 (02729 實盤CCASS示範數據)",
       stocks: [
         {
           code: "02729",
-          name: "示範標的 (A00003/A00004建倉)",
+          name: "凱樂士科技 (Zhejiang Kaileshi)",
           southbound_1d: 0.14,
           southbound_5d: 0.42,
           foreign_custodians_5d: 0.23,
           retail_brokers_5d: 0.06,
           cn_brokers_watch_1d: 0.00,
-          alerts: ["共振吸納: 北水(+0.42%) + 外資託管(+0.23%)"]
+          alerts: [
+            "期內北水建倉: A00003(+3.64%) + A00004(+1.70%) = +5.34%",
+            "外資託管增持: C00010(+0.81%) + C00019(+0.69%)",
+            "中資清倉: 國泰君安(-2.38%) / 黃河(-1.67%) / 浙商(-0.92%)"
+          ]
         },
         {
           code: "06693",
@@ -299,6 +317,21 @@
           }
         }
       });
+
+      const alertUl = document.getElementById("alertUl");
+      alertUl.innerHTML = "";
+      if (stock.alerts && stock.alerts.length > 0) {
+        stock.alerts.forEach(a => {
+          const li = document.createElement("li");
+          li.textContent = a;
+          alertUl.appendChild(li);
+        });
+      } else {
+        const li = document.createElement("li");
+        li.textContent = "目前無觸發異常預警";
+        li.style.color = "#94a3b8";
+        alertUl.appendChild(li);
+      }
     }
 
     function renderRankChart(stocks) {
