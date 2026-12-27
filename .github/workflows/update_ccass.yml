@@ -1,9 +1,9 @@
-name: Update HK CCASS Summary & Pages
+name: Update CCASS Data
 
 on:
   schedule:
-    # UTC 11:30 = HKT 19:30（週一至週五，港股收市後數小時）
-    - cron: "30 11 * * 1-5"
+    # 每個工作日香港時間 07:30（UTC 23:30 前一日）自動執行
+    - cron: "30 23 * * 0-4"
   workflow_dispatch:
 
 permissions:
@@ -22,19 +22,25 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-          cache: "pip"
 
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-          cache: "pip"
- 
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install pandas requests beautifulsoup4
+          if [ -f requirements.txt ]; then
+            pip install -r requirements.txt
+          else
+            pip install pandas requests beautifulsoup4
+          fi
 
+      - name: Ensure data directory and default universe exist
+        run: |
+          mkdir -p data
+          if [ ! -f data/ggt_universe.csv ]; then
+            cat << 'EOF' > data/ggt_universe.csv
+          code,name
+          02729,凱樂士科技
+          EOF
+          fi
 
       - name: Run fetch script if present
         run: |
@@ -46,19 +52,23 @@ jobs:
 
       - name: Build history_summary.json
         run: |
-          python scripts/build_history_summary.py
+          if [ -f "data/ccass_history.csv" ]; then
+            python scripts/build_history_summary.py
+          else
+            echo "data/ccass_history.csv not found; skipping build_history_summary.py."
+            if [ ! -f "data/history_summary.json" ]; then
+              echo '{"updated_at": null, "stocks": {}}' > data/history_summary.json
+            fi
+          fi
 
       - name: Commit and push updated data
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/history_summary.json
-          if [ -f "data/ccass_history.csv" ]; then
-            git add data/ccass_history.csv
-          fi
-          if git diff --staged --quiet; then
+          git add data/
+          if git diff --cached --quiet; then
             echo "No data changes to commit."
           else
-            git commit -m "chore: update CCASS history_summary.json [skip ci]"
+            git commit -m "chore: update CCASS data [skip ci]"
             git push
           fi
