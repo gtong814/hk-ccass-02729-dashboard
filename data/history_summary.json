@@ -1,6 +1,40 @@
 {
-  "updated_at": "2026-12-27 17:50 HKT",
+  "updated_at": "2026-12-27 18:50 HKT",
   "stocks": [
+    {
+      "code": "02729",
+      "name": "凱樂士科技 (Zhejiang Kaileshi)",
+      "southbound_1d": 0.14,
+      "southbound_5d": 0.42,
+      "foreign_custodians_5d": 0.23,
+      "retail_brokers_5d": 0.06,
+      "cn_brokers_watch_1d": 0.00,
+      "alerts": [
+        "期內北水建倉: A00003(+3.64%) + A00004(+1.70%) = +5.34%",
+        "外資託管增持: C00010(+0.81%) + C00019(+0.69%)",
+        "中資清倉: 國泰君安(-2.38%) / 黃河(-1.67%) / 浙商(-0.92%)"
+      ]
+    },
+    {
+      "code": "00697",
+      "name": "首程控股",
+      "southbound_1d": 0.03,
+      "southbound_5d": 0.09,
+      "foreign_custodians_5d": -0.02,
+      "retail_brokers_5d": 0.01,
+      "cn_brokers_watch_1d": 0.07,
+      "alerts": ["中資券商復甦: 單日增持 +0.07%"]
+    },
+    {
+      "code": "01177",
+      "name": "中國生物製藥",
+      "southbound_1d": -0.11,
+      "southbound_5d": -0.22,
+      "foreign_custodians_5d": -0.14,
+      "retail_brokers_5d": 0.12,
+      "cn_brokers_watch_1d": 0.00,
+      "alerts": ["派發警示: 北水/外資減持，散戶接貨(+0.12%)"]
+    },
     {
       "code": "06693",
       "name": "赤峰黃金",
