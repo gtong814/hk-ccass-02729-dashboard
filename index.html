@@ -124,7 +124,7 @@
         <div class="meta" id="lastUpdated">數據載入中...</div>
       </div>
       <div class="controls">
-        <input type="text" id="searchInput" placeholder="搜尋代號或名稱 (如 02729)" />
+        <input type="text" id="searchInput" placeholder="搜尋代號或名稱 (如 02729, 00697, 01177)" />
         <select id="signalFilter">
           <option value="all">全部訊號</option>
           <option value="bull">共振吸納 (北水+外資)</option>
@@ -203,9 +203,11 @@
   </div>
 
   <script>
-    // 若尚未產生 data/history_summary.json，將使用此示範數據（預設包含 02729 凱樂士科技）
+    const PRIORITY_CODES = ["02729", "00697", "01177"];
+
+    // 若尚未產生 data/history_summary.json，將使用此示範數據（包含 02729、00697、01177、06693）
     const FALLBACK_DATA = {
-      updated_at: "2026-12-24 (02729 實盤CCASS示範數據)",
+      updated_at: "2026-12-27 18:55 HKT",
       stocks: [
         {
           code: "02729",
@@ -216,9 +218,40 @@
           retail_brokers_5d: 0.06,
           cn_brokers_watch_1d: 0.00,
           alerts: [
-            "期內北水建倉: A00003(+3.64%) + A00004(+1.70%) = +5.34%",
-            "外資託管增持: C00010(+0.81%) + C00019(+0.69%)",
-            "中資清倉: 國泰君安(-2.38%) / 黃河(-1.67%) / 浙商(-0.92%)"
+            "【北水建倉】港股通合計 +5.34%（A00003 +3.64% / A00004 +1.70%）",
+            "【外資託管】主要託管行增持（C00010 +0.81% / C00019 +0.69%）",
+            "【中資清倉】國泰君安 B01565 (-2.38%) / 黃河 B02082 (-1.67%) / 浙商 B02177 (-0.92%)",
+            "【監控門檻】佔已發行總股本 427,883,729 股；留意已清倉中資券商單日突然增持 ≥ 0.05%"
+          ]
+        },
+        {
+          code: "00697",
+          name: "首程控股",
+          southbound_1d: 0.03,
+          southbound_5d: 0.09,
+          foreign_custodians_5d: -0.02,
+          retail_brokers_5d: 0.01,
+          cn_brokers_watch_1d: 0.07,
+          alerts: [
+            "【中資復甦】中資觀察席位單日增持 +0.07%（達預警門檻 ≥ 0.05%）",
+            "【北水動向】5D 累計 +0.09%（1D +0.03%），維持溫和淨流入",
+            "【外資託管】5D 累計 -0.02%，暫無明顯方向",
+            "【散戶券商】5D 累計 +0.01%，籌碼變化平穩"
+          ]
+        },
+        {
+          code: "01177",
+          name: "中國生物製藥",
+          southbound_1d: -0.11,
+          southbound_5d: -0.22,
+          foreign_custodians_5d: -0.14,
+          retail_brokers_5d: 0.12,
+          cn_brokers_watch_1d: 0.00,
+          alerts: [
+            "【派發警示】北水 5D (-0.22%) 與外資託管 5D (-0.14%) 同步流出",
+            "【散戶接貨】散戶指標券商 5D 累計 +0.12%（達警示門檻 ≥ 0.08%）",
+            "【北水動向】單日 1D -0.11%，短期減持壓力仍在",
+            "【觀察重點】留意 C00010 / C00019 是否止跌回流"
           ]
         },
         {
@@ -229,37 +262,11 @@
           foreign_custodians_5d: 0.15,
           retail_brokers_5d: -0.04,
           cn_brokers_watch_1d: 0.00,
-          alerts: ["共振吸納: 北水(+0.21%) + 外資託管(+0.15%)"]
-        },
-        {
-          code: "01177",
-          name: "中國生物製藥",
-          southbound_1d: -0.11,
-          southbound_5d: -0.22,
-          foreign_custodians_5d: -0.14,
-          retail_brokers_5d: 0.12,
-          cn_brokers_watch_1d: 0.00,
-          alerts: ["派發警示: 北水/外資減持，散戶接貨(+0.12%)"]
-        },
-        {
-          code: "00697",
-          name: "首程控股",
-          southbound_1d: 0.03,
-          southbound_5d: 0.09,
-          foreign_custodians_5d: -0.02,
-          retail_brokers_5d: 0.01,
-          cn_brokers_watch_1d: 0.07,
-          alerts: ["中資券商復甦: 單日增持 +0.07%"]
-        },
-        {
-          code: "02318",
-          name: "中國平安",
-          southbound_1d: 0.04,
-          southbound_5d: 0.11,
-          foreign_custodians_5d: 0.06,
-          retail_brokers_5d: -0.02,
-          cn_brokers_watch_1d: 0.00,
-          alerts: []
+          alerts: [
+            "【共振吸納】北水 5D (+0.21%) + 外資託管 5D (+0.15%) 同步增持",
+            "【籌碼沉澱】散戶指標券商 5D -0.04%，呈現機構吸納、散戶離場結構",
+            "【北水動向】單日 1D +0.08%，延續流入趨勢"
+          ]
         }
       ]
     };
@@ -267,6 +274,10 @@
     let allStocks = [];
     let groupChart = null;
     let rankChart = null;
+
+    function normCode(code) {
+      return String(code || "").trim().padStart(5, "0");
+    }
 
     function fmtPct(v) {
       const n = Number(v || 0);
@@ -313,7 +324,10 @@
           plugins: { legend: { display: false } },
           scales: {
             x: { ticks: { color: "#cbd5e1" }, grid: { color: "#334155" } },
-            y: { ticks: { color: "#cbd5e1", callback: v => v + "%" }, grid: { color: "#334155" } }
+            y: {
+              ticks: { color: "#cbd5e1", callback: v => `${Number(v).toFixed(2)}%` },
+              grid: { color: "#334155" }
+            }
           }
         }
       });
@@ -353,7 +367,10 @@
           plugins: { legend: { labels: { color: "#cbd5e1" } } },
           scales: {
             x: { ticks: { color: "#cbd5e1" }, grid: { color: "#334155" } },
-            y: { ticks: { color: "#cbd5e1", callback: v => v + "%" }, grid: { color: "#334155" } }
+            y: {
+              ticks: { color: "#cbd5e1", callback: v => `${Number(v).toFixed(2)}%` },
+              grid: { color: "#334155" }
+            }
           }
         }
       });
@@ -401,6 +418,26 @@
       renderRankChart(filtered);
     }
 
+    function mergePriorityStocks(loaded) {
+      const map = new Map();
+      loaded.forEach(s => map.set(normCode(s.code), { ...s, code: normCode(s.code) }));
+      const added = [];
+      PRIORITY_CODES.forEach(code => {
+        if (!map.has(code)) {
+          const fallback = FALLBACK_DATA.stocks.find(s => normCode(s.code) === code);
+          if (fallback) {
+            map.set(code, fallback);
+            added.push(code);
+          }
+        }
+      });
+      const ordered = [
+        ...PRIORITY_CODES.map(code => map.get(code)).filter(Boolean),
+        ...Array.from(map.values()).filter(s => !PRIORITY_CODES.includes(normCode(s.code)))
+      ];
+      return { stocks: ordered, added };
+    }
+
     async function loadData() {
       try {
         const res = await fetch("data/history_summary.json?t=" + Date.now());
@@ -409,16 +446,15 @@
         const loaded = Array.isArray(json.stocks) ? json.stocks : [];
 
         if (loaded.length === 0) {
-          // JSON 存在但為空時，退回 FALLBACK_DATA（含 02729）
           allStocks = FALLBACK_DATA.stocks;
           document.getElementById("lastUpdated").textContent =
             `最後更新：${FALLBACK_DATA.updated_at}（history_summary.json 目前為空，顯示示範數據）`;
         } else {
-          // 若真實 JSON 有資料但缺 02729，自動補上 02729 並置頂
-          const has02729 = loaded.some(s => String(s.code).padStart(5, "0") === "02729");
-          allStocks = has02729 ? loaded : [FALLBACK_DATA.stocks[0], ...loaded];
+          const { stocks, added } = mergePriorityStocks(loaded);
+          allStocks = stocks;
+          const note = added.length ? `（已補入 ${added.join("、")} 示範數據）` : "";
           document.getElementById("lastUpdated").textContent =
-            `最後更新：${json.updated_at || "未知"}${has02729 ? "" : "（已補入 02729 示範數據）"}`;
+            `最後更新：${json.updated_at || "未知"}${note}`;
         }
       } catch (e) {
         allStocks = FALLBACK_DATA.stocks;
