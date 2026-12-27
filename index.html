@@ -406,11 +406,24 @@
         const res = await fetch("data/history_summary.json?t=" + Date.now());
         if (!res.ok) throw new Error("HTTP " + res.status);
         const json = await res.json();
-        allStocks = Array.isArray(json.stocks) ? json.stocks : [];
-        document.getElementById("lastUpdated").textContent = `最後更新：${json.updated_at || "未知"}`;
+        const loaded = Array.isArray(json.stocks) ? json.stocks : [];
+
+        if (loaded.length === 0) {
+          // JSON 存在但為空時，退回 FALLBACK_DATA（含 02729）
+          allStocks = FALLBACK_DATA.stocks;
+          document.getElementById("lastUpdated").textContent =
+            `最後更新：${FALLBACK_DATA.updated_at}（history_summary.json 目前為空，顯示示範數據）`;
+        } else {
+          // 若真實 JSON 有資料但缺 02729，自動補上 02729 並置頂
+          const has02729 = loaded.some(s => String(s.code).padStart(5, "0") === "02729");
+          allStocks = has02729 ? loaded : [FALLBACK_DATA.stocks[0], ...loaded];
+          document.getElementById("lastUpdated").textContent =
+            `最後更新：${json.updated_at || "未知"}${has02729 ? "" : "（已補入 02729 示範數據）"}`;
+        }
       } catch (e) {
         allStocks = FALLBACK_DATA.stocks;
-        document.getElementById("lastUpdated").textContent = `最後更新：${FALLBACK_DATA.updated_at}（未讀取到 data/history_summary.json）`;
+        document.getElementById("lastUpdated").textContent =
+          `最後更新：${FALLBACK_DATA.updated_at}（未讀取到 data/history_summary.json）`;
       }
       updateKPIs(allStocks);
       renderTable();
