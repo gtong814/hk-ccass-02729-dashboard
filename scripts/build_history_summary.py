@@ -1,5 +1,4 @@
 import json
-import os
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
 import pandas as pd
@@ -13,11 +12,27 @@ CSV_PATH = DATA_DIR / "ccass_history.csv"
 NAMES_PATH = DATA_DIR / "stock_names.json"
 OUT_PATH = DATA_DIR / "history_summary.json"
 
+# 需要額外輸出獨立席位明細 JSON（data/detail_{code}.json）的股份清單
+DETAIL_CODES = [
+    "02692",  # 兆威機電
+    "02729",  # 凱樂士科技 (Zhejiang Kaileshi)
+    "06693",  # 赤峰黃金
+    "01177",  # 中國生物製藥
+    "00697",  # 首程控股
+    "02318",  # 中國平安
+]
+
 GROUPS = {
     "southbound": ["A00003", "A00004"],
     "foreign_custodians": ["C00010", "C00019", "C00093"],
     "cn_brokers_watch": ["B01565", "B02082", "B02177", "B01967", "B01901"],
     "retail_brokers": ["B01955", "B02142", "B01668", "B01590"],
+}
+
+SEAT_TO_GROUP = {
+    seat: group_name
+    for group_name, seats in GROUPS.items()
+    for seat in seats
 }
 
 THRESHOLDS_PCT = {
@@ -37,6 +52,7 @@ DEFAULT_NAMES = {
     "01177": "中國生物製藥",
     "00697": "首程控股",
     "02318": "中國平安",
+    "02692": "兆威機電",
 }
 
 
@@ -104,6 +120,106 @@ def calc_group_delta(pivot: pd.DataFrame, seats: list, lookback_days: int) -> fl
     idx = -1 - min(lookback_days, len(pivot) - 1)
     prev = pivot[valid_seats].iloc[idx].sum()
     return round(float(latest - prev), 4)
+
+
+def build_stock_detail(
+    df: pd.DataFrame, code: str, stock_names: dict, now_str: str
+) -> dict | None:
+    """產生指定股份各席位持股分佈與變化明細"""
+    norm_code = str(code).replace(".HK", "").replace(".hk", "").strip().zfill(5)
+    g_df = df[df["code"] == norm_code]
+    if g_df.empty:
+        return None
+
+    pivot = (
+        g_df.pivot_table(
+            index="date", columns="participant_id", values="pct", aggfunc="last"
+        )
+        .sort_index()
+        .fillna(0.0)
+    )
+
+    dates = list(pivot.index)
+    latest_date = dates[-1]
+    prev_1d_date = dates[-2] if len(dates) >= 2 else None
+    idx_5d = -1 - min(5, len(dates) - 1)
+    prev_5d_date = dates[idx_5d] if len(dates) >= 2 else None
+
+    seats_detail = []
+    for seat in pivot.columns:
+        latest_pct = float(pivot[seat].iloc[-1])
+        prev_1d_pct = float(pivot[seat].iloc[-2]) if len(dates) >= 2 else latest_pct
+        prev_5d_pct = float(pivot[seat].iloc[idx_5d]) if len(dates) >= 2 else latest_pct
+
+        delta_1d = round(latest_pct - prev_1d_pct, 4)
+        delta_5d = round(latest_pct - prev_5d_pct, 4)
+
+        seats_detail.append(
+            {
+                "participant_id": seat,
+                "group": SEAT_TO_GROUP.get(seat, "other"),
+                "latest_pct": round(latest_pct, 4),
+                "delta_1d": delta_1d,
+                "delta_5d": delta_5d,
+            }
+        )
+
+    seats_detail.sort(key=lambda x: x["latest_pct"], reverse=True)
+
+    group_summary = {
+        group_name: {
+            "seats": seats,
+            "delta_1d": round(calc_group_delta(pivot, seats, 1), 4),
+            "delta_5d": round(calc_group_delta(pivot, seats, 5), 4),
+        }
+        for group_name, seats in GROUPS.items()
+    }
+
+    return {
+        "code": norm_code,
+        "ticker": f"{int(norm_code)}.HK",
+        "name": stock_names.get(norm_code, norm_code),
+        "updated_at": now_str,
+        "dates": {
+            "latest": latest_date,
+            "prev_1d": prev_1d_date,
+            "prev_5d": prev_5d_date,
+            "recent_dates": dates[-10:],
+        },
+        "total_seats": len(seats_detail),
+        "group_summary": group_summary,
+        "seats": seats_detail,
+    }
+
+
+def export_stock_details(
+    df: pd.DataFrame,
+    stock_names: dict,
+    now_str: str,
+    codes: list[str] | None = None,
+) -> None:
+    """同時輸出多隻指定股票的席位詳細 JSON 至 data/detail_{code}.json"""
+    target_codes = codes if codes is not None else DETAIL_CODES
+    seen = set()
+
+    for code in target_codes:
+        norm_code = str(code).replace(".HK", "").replace(".hk", "").strip().zfill(5)
+        if norm_code in seen:
+            continue
+        seen.add(norm_code)
+
+        detail = build_stock_detail(df, norm_code, stock_names, now_str)
+        out_path = DATA_DIR / f"detail_{norm_code}.json"
+
+        if detail is not None:
+            with open(out_path, "w", encoding="utf-8") as f:
+                json.dump(detail, f, ensure_ascii=False, indent=2)
+            print(
+                f"[完成] 已輸出 {detail['ticker']} ({detail['name']}) 席位明細至 {out_path} "
+                f"({detail['total_seats']} 個席位)"
+            )
+        else:
+            print(f"[提示] ccass_history.csv 內暫無 {norm_code} 資料，未輸出 {out_path}")
 
 
 def build_summary() -> None:
@@ -188,6 +304,8 @@ def build_summary() -> None:
         json.dump(payload, f, ensure_ascii=False, indent=2)
 
     print(f"[完成] 已輸出 {len(stocks_output)} 隻股份至 {OUT_PATH} ({now_str})")
+
+    export_stock_details(df, stock_names, now_str, DETAIL_CODES)
 
 
 if __name__ == "__main__":
