@@ -122,10 +122,27 @@ def calc_group_delta(pivot: pd.DataFrame, seats: list, lookback_days: int) -> fl
     return round(float(latest - prev), 4)
 
 
+def build_top_movers_ranking(seats_detail: list[dict], field: str, limit: int = 10) -> dict:
+    """依指定變動欄位（delta_1d 或 delta_5d）建立增持／減持前十名排行榜"""
+    inflows = sorted(
+        (row for row in seats_detail if row[field] > 0),
+        key=lambda x: x[field],
+        reverse=True,
+    )[:limit]
+    outflows = sorted(
+        (row for row in seats_detail if row[field] < 0),
+        key=lambda x: x[field],
+    )[:limit]
+    return {
+        "top_inflows": inflows,
+        "top_outflows": outflows,
+    }
+
+
 def build_stock_detail(
     df: pd.DataFrame, code: str, stock_names: dict, now_str: str
 ) -> dict | None:
-    """產生指定股份各席位持股分佈與變化明細"""
+    """產生指定股份各席位持股分佈、變化明細及 1D/5D 增減持前十名排行榜"""
     norm_code = str(code).replace(".HK", "").replace(".hk", "").strip().zfill(5)
     g_df = df[df["code"] == norm_code]
     if g_df.empty:
@@ -166,6 +183,11 @@ def build_stock_detail(
 
     seats_detail.sort(key=lambda x: x["latest_pct"], reverse=True)
 
+    top_movers = {
+        "delta_1d": build_top_movers_ranking(seats_detail, "delta_1d", limit=10),
+        "delta_5d": build_top_movers_ranking(seats_detail, "delta_5d", limit=10),
+    }
+
     group_summary = {
         group_name: {
             "seats": seats,
@@ -188,6 +210,7 @@ def build_stock_detail(
         },
         "total_seats": len(seats_detail),
         "group_summary": group_summary,
+        "top_movers": top_movers,
         "seats": seats_detail,
     }
 
